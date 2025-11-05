@@ -1,39 +1,52 @@
-import pytest
 import requests
+import pytest
 import allure
 
-@allure.feature('Создание курьера')
-@allure.story('Успешное создание')
-def test_create_courier_success(base_url, courier_data):
-    resp = requests.post(f"{base_url}/courier", json=courier_data)
-    assert resp.status_code == 201
-    assert resp.json() == {"ok": True}
-    login = requests.post(f"{base_url}/courier/login",
-                          json={"login": courier_data["login"], "password": courier_data["password"]})
-    assert login.status_code == 200
-    courier_id = login.json()["id"]
-    delete = requests.delete(f"{base_url}/courier/{courier_id}")
-    assert delete.status_code in (200, 202, 204)
+@allure.feature("Создание курьера")
+class TestCreateCourier:
 
-@allure.feature('Создание курьера')
-@allure.story('Дубликат логина')
-def test_create_courier_duplicate_login_returns_409(base_url, courier_data):
-    first = requests.post(f"{base_url}/courier", json=courier_data)
-    assert first.status_code == 201
-    second = requests.post(f"{base_url}/courier", json=courier_data)
-    assert second.status_code == 409
+    @allure.title("Курьер создаётся успешно")
+    @allure.story("Успешное создание")
+    def test_success(self, base_url, courier_payload):
+        with allure.step("POST /courier — создаём курьера"):
+            resp = requests.post(f"{base_url}/courier", json=courier_payload)
+        with allure.step('Проверяем статус 201, тип JSON и тело {"ok": true}'):
+            assert resp.status_code == 201
+            assert resp.headers.get("Content-Type", "").startswith("application/json")
+            body = resp.json()
+            assert isinstance(body, dict)
+            assert body == {"ok": True}  
 
-@allure.feature('Создание курьера')
-@allure.story('Отсутствуют обязательные поля')
-@pytest.mark.parametrize(
-    "missing_field, expected_code",
-    [
-        pytest.param("login", 400, id="без_логина"),
-        pytest.param("password", 400, id="без_пароля"),
-    ],
-)
-def test_create_courier_without_required_field_returns_400(base_url, courier_data, missing_field, expected_code):
-    payload = dict(courier_data)
-    payload.pop(missing_field)
-    resp = requests.post(f"{base_url}/courier", json=payload)
-    assert resp.status_code == expected_code
+    @allure.title("Конфликт при повторном логине")
+    @allure.story("Дубликат логина")
+    def test_duplicate_login_409(self, base_url, courier_payload, created_courier):
+        with allure.step("POST /courier — повторная попытка с тем же логином"):
+            resp = requests.post(f"{base_url}/courier", json=courier_payload)
+        with allure.step("Проверяем статус 409 и структуру ошибки"):
+            assert resp.status_code == 409  
+            assert resp.headers.get("Content-Type", "").startswith("application/json")
+            body = resp.json()
+            assert isinstance(body, dict)
+            assert ("message" in body) or ("error" in body)
+
+    @allure.title("Ошибка 400 при отсутствии обязательных полей")
+    @allure.story("Отсутствуют обязательные поля")
+    @pytest.mark.parametrize(
+        "missing_field, expected_code",
+        [
+            pytest.param("login", 400, id="без_логина"),
+            pytest.param("password", 400, id="без_пароля"),
+        ],
+    )
+    def test_without_required_field_400(self, base_url, courier_payload, missing_field, expected_code):
+        with allure.step(f"Готовим payload без поля: {missing_field}"):
+            payload = dict(courier_payload)
+            payload.pop(missing_field)
+        with allure.step("POST /courier — отправляем некорректные данные"):
+            resp = requests.post(f"{base_url}/courier", json=payload)
+        with allure.step(f"Проверяем статус {expected_code} и тело ошибки"):
+            assert resp.status_code == expected_code
+            assert resp.headers.get("Content-Type", "").startswith("application/json")
+            body = resp.json()
+            assert isinstance(body, dict)
+            assert ("message" in body) or ("error" in body)
